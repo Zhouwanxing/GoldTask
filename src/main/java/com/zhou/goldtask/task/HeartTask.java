@@ -4,6 +4,7 @@ import cn.hutool.http.HttpUtil;
 import com.zhou.goldtask.entity.EnvConfig;
 import com.zhou.goldtask.entity.SaTokenMongoData;
 import com.zhou.goldtask.service.*;
+import com.zhou.goldtask.utils.RuntimeData;
 import com.zhou.goldtask.utils.Utils;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -39,6 +40,9 @@ public class HeartTask {
 
     @Scheduled(cron = "${heartTask.cron:0 * * * * ?}")
     public void remindTaskRun() {
+        if (RuntimeData.getInstance().getMp4Config() == null) {
+            RuntimeData.getInstance().setMp4Config(mp4Service.getMp4Config());
+        }
         LocalDateTime now = LocalDateTime.now();
         if (now.getMinute() % 10 == 0) {
             saveServerInfo();

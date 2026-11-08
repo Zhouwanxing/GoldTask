@@ -10,4 +10,5 @@ public class Mp4ConfigEntity {
     private String baseUrl;
     private String apiUrl;
     private int count;
+    private String m3u8Url;
 }

@@ -8,6 +8,7 @@ import com.zhou.goldtask.repository.Mp4Dao;
 import com.zhou.goldtask.repository.Mp4NewRepository;
 import com.zhou.goldtask.repository.Mp4Repository;
 import com.zhou.goldtask.repository.UrlRepository;
+import com.zhou.goldtask.utils.RuntimeData;
 import com.zhou.goldtask.utils.aes.AESUtil;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
@@ -94,7 +95,11 @@ public class Mp4Service {
     }
 
     public List<Mp4NewEntity> pageShowList(Integer page, boolean isShowLike, String path,boolean sort) {
-        return mp4Dao.findByPage(page, isShowLike, path,sort);
+        List<Mp4NewEntity> byPage = mp4Dao.findByPage(page, isShowLike, path, sort);
+        byPage.forEach(e -> {
+            e.setM3u8Url(RuntimeData.getInstance().getMp4Config().getM3u8Url());
+        });
+        return byPage;
 //        return handleList(mp4Dao.findByPage(page, isShowLike));
     }
 
@@ -120,6 +125,10 @@ public class Mp4Service {
         while (start-- > 132261) {
             handleOneMp4(config.getApiUrl(), start, null, config, map);
         }
+    }
+
+    public Mp4ConfigEntity getMp4Config() {
+        return mp4Dao.getMp4Config();
     }
 
     public void genNew(List<String> urls) {
@@ -536,6 +545,9 @@ public class Mp4Service {
         Mp4NewEntity entity = mongoTemplate.findOne(query, Mp4NewEntity.class);
         if (entity != null && entity.getMarkers() == null) {
             entity.setMarkers(new ArrayList<>());
+        }
+        if (entity != null) {
+            entity.setM3u8Url(RuntimeData.getInstance().getMp4Config().getM3u8Url());
         }
         return entity;
     }

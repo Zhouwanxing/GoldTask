@@ -35,4 +35,5 @@ public class Mp4NewEntity {
     private Long fileSize;
     private Integer useCount;
     private List<Mp4MarkerEntity> markers;
+    private String m3u8Url;
 }

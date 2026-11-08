@@ -2,6 +2,7 @@ package com.zhou.goldtask.utils;
 
 import cn.hutool.core.date.DateUtil;
 import cn.hutool.http.HttpRequest;
+import com.zhou.goldtask.entity.Mp4ConfigEntity;
 import com.zhou.goldtask.entity.SwingConfig;
 import org.apache.commons.lang3.StringUtils;
 
@@ -13,6 +14,7 @@ public class RuntimeData {
     private static RuntimeData instance = null;
 
     private SwingConfig swingConfig;
+    private Mp4ConfigEntity mp4Config;
 
     private String ajkCookie;
     private final List<String> onlineDay = new ArrayList<>();
@@ -57,5 +59,13 @@ public class RuntimeData {
             this.ajkCookie = current;
         }
         return this.ajkCookie;
+    }
+
+    public Mp4ConfigEntity getMp4Config() {
+        return mp4Config;
+    }
+
+    public void setMp4Config(Mp4ConfigEntity mp4Config) {
+        this.mp4Config = mp4Config;
     }
 }
