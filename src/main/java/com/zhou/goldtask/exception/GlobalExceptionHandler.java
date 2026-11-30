@@ -15,6 +15,11 @@ public class GlobalExceptionHandler {
         return SaResult.error("文件超过大小限制");
     }
 
+    @ExceptionHandler(IllegalArgumentException.class)
+    public SaResult badRequest(IllegalArgumentException e) {
+        return SaResult.error(e.getMessage());
+    }
+
     // 全局异常拦截
     @ExceptionHandler
     public SaResult handlerException(Exception e) {
