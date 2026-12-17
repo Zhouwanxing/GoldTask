@@ -58,8 +58,8 @@ public class GoldService {
         String oneP = "", twoP = "", body = "";
         GoldEntity gold = GoldEntity.builder()._id(now).build();
         try {
-            body = HttpUtil.get("https://ws.chowsangsang.com/goldpriceapi/goldprice-poss/openapi/v1/list?region=CHN",5000);
-            oneP = JSONUtil.parseObj(body).getJSONArray("data").stream().filter(one -> "G_JW_SELL".equals(((JSONObject) one).getStr("type"))).map(one -> ((JSONObject) one).getStr("price")).findFirst().get();
+            body = HttpUtil.get("https://cn.chowsangsang.com/data/goldprice/goldprice-chn.json",5000);
+            oneP = JSONUtil.parseObj(body).getJSONArray("goldRates").stream().filter(one -> "G_JW_SELL".equals(((JSONObject) one).getStr("type"))).map(one -> ((JSONObject) one).getStr("ptRate")).findFirst().get();
             gold.setZss((int) Double.parseDouble(oneP));
         } catch (Exception e) {
             log.warn("", e);
