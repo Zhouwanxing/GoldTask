@@ -5,8 +5,10 @@ import cn.hutool.http.HttpRequest;
 import com.zhou.goldtask.entity.Mp4ConfigEntity;
 import com.zhou.goldtask.entity.SwingConfig;
 import org.apache.commons.lang3.StringUtils;
+import org.ssssssss.magicapi.core.context.MagicUser;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -18,7 +20,7 @@ public class RuntimeData {
 
     private String ajkCookie;
     private final List<String> onlineDay = new ArrayList<>();
-
+    private final Map<String, MagicUser> users = new HashMap<>();
 
     public void online() {
         onlineDay.add(DateUtil.today() + (DateUtil.thisHour(true) < 10 ? "0" : "1"));
@@ -67,5 +69,13 @@ public class RuntimeData {
 
     public void setMp4Config(Mp4ConfigEntity mp4Config) {
         this.mp4Config = mp4Config;
+    }
+
+    public Map<String, MagicUser> getUsers() {
+        return users;
+    }
+
+    public void addUser(MagicUser user) {
+        users.put(user.getId(), user);
     }
 }
