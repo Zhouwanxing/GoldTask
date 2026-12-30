@@ -56,6 +56,25 @@ public class Mfa2Service {
         return result;
     }
 
+    /**
+     * 按发行方和账号查找 mfa2 条目，返回当前验证码。
+     */
+    public String currentCode(String issuer, String account) throws Exception {
+        String issuerValue = StrUtil.trim(issuer);
+        String accountValue = StrUtil.trim(account);
+        if (StrUtil.isBlank(issuerValue) || StrUtil.isBlank(accountValue)) {
+            throw new IllegalArgumentException("issuer 和 account 不能为空");
+        }
+        Query query = new Query();
+        query.addCriteria(Criteria.where("issuer").is(issuerValue).and("account").is(accountValue));
+        Mfa2Entity entity = mongoTemplate.findOne(query, Mfa2Entity.class, COLLECTION);
+        if (entity == null) {
+            throw new IllegalArgumentException("未找到对应的验证器");
+        }
+        String secret = decrypt(entity.getSecret(), entity.get_id());
+        return generateCode(secret, entity);
+    }
+
     // MARK: 新增
 
     /** 保存并返回新建条目的视图（secret 为解密后明文）。 */
@@ -207,21 +226,27 @@ public class Mfa2Service {
     // MARK: 校验
     private void validateCanGenerate(Mfa2Entity entity) {
         try {
-            byte[] keyBytes = Base32.decode(normalizeSecret(entity.getSecret()));
-            int digits = entity.getDigits() != null ? entity.getDigits() : 6;
-            HmacAlgorithm algorithm = resolveAlgorithm(entity.getAlgorithm());
-            if ("hotp".equalsIgnoreCase(entity.getType())) {
-                long counter = entity.getCounter() != null ? entity.getCounter() : 0L;
-                new HOTP(digits, algorithm, keyBytes).generate(counter);
-            } else {
-                int period = entity.getPeriod() != null && entity.getPeriod() > 0 ? entity.getPeriod() : 30;
-                new TOTP(Duration.ofSeconds(period), digits, algorithm, keyBytes).generate(Instant.now());
-            }
+            generateCode(entity.getSecret(), entity);
         } catch (IllegalArgumentException e) {
             throw e;
         } catch (Exception e) {
             throw new IllegalArgumentException("密钥无法生成有效验证码");
         }
+    }
+
+    private String generateCode(String plainSecret, Mfa2Entity entity) {
+        byte[] keyBytes = Base32.decode(normalizeSecret(plainSecret));
+        int digits = entity.getDigits() != null ? entity.getDigits() : 6;
+        HmacAlgorithm algorithm = resolveAlgorithm(entity.getAlgorithm());
+        int code;
+        if ("hotp".equalsIgnoreCase(entity.getType())) {
+            long counter = entity.getCounter() != null ? entity.getCounter() : 0L;
+            code = new HOTP(digits, algorithm, keyBytes).generate(counter);
+        } else {
+            int period = entity.getPeriod() != null && entity.getPeriod() > 0 ? entity.getPeriod() : 30;
+            code = new TOTP(Duration.ofSeconds(period), digits, algorithm, keyBytes).generate(Instant.now());
+        }
+        return String.format("%0" + digits + "d", code);
     }
 
     private HmacAlgorithm resolveAlgorithm(String algorithm) {
