@@ -8,7 +8,6 @@ import cn.hutool.crypto.digest.otp.HOTP;
 import cn.hutool.crypto.digest.otp.TOTP;
 import cn.hutool.json.JSONObject;
 import com.zhou.goldtask.entity.Mfa2Entity;
-import com.zhou.goldtask.entity.MfaEntity;
 import com.zhou.goldtask.entity.SwingConfig;
 import com.zhou.goldtask.utils.aes.AESUtil;
 import lombok.extern.slf4j.Slf4j;
@@ -19,6 +18,8 @@ import org.springframework.data.mongodb.core.query.Query;
 import org.springframework.stereotype.Service;
 
 import javax.annotation.Resource;
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -39,8 +40,6 @@ public class Mfa2Service {
 
     @Resource
     private MongoTemplate mongoTemplate;
-    @Resource
-    private MfaService mfaService;
     @Resource
     private UserService userService;
 
@@ -77,7 +76,9 @@ public class Mfa2Service {
 
     // MARK: 新增
 
-    /** 保存并返回新建条目的视图（secret 为解密后明文）。 */
+    /**
+     * 保存并返回新建条目的视图（secret 为解密后明文）。
+     */
     public JSONObject saveOne(JSONObject body) throws Exception {
         if (body == null) {
             throw new IllegalArgumentException("请求体不能为空");
@@ -85,7 +86,7 @@ public class Mfa2Service {
         Mfa2Entity entity;
         String uri = body.getStr("uri");
         if (StrUtil.isNotBlank(uri)) {
-            entity = fromMfaEntity(mfaService.parseOtpauthUri(uri));
+            entity = parseOtpauthUri(uri);
         } else {
             entity = fromManual(body);
         }
@@ -105,7 +106,9 @@ public class Mfa2Service {
 
     // MARK: 修改（仅发行方 / 账号名 / 备注）
 
-    /** 更新并返回最新视图。secret 及 otpauth 参数一律忽略。 */
+    /**
+     * 更新并返回最新视图。secret 及 otpauth 参数一律忽略。
+     */
     public JSONObject updateOne(JSONObject body) throws Exception {
         if (body == null) {
             throw new IllegalArgumentException("请求体不能为空");
@@ -172,25 +175,12 @@ public class Mfa2Service {
         return view;
     }
 
-    private Mfa2Entity fromMfaEntity(MfaEntity src) {
-        return Mfa2Entity.builder()
-                .secret(src.getSecret())
-                .issuer(src.getIssuer())
-                .account(src.getAccount())
-                .digits(src.getDigits())
-                .period(src.getPeriod())
-                .algorithm(src.getAlgorithm())
-                .type(src.getType())
-                .counter(src.getCounter())
-                .build();
-    }
-
     private Mfa2Entity fromManual(JSONObject body) {
         String secret = normalizeSecret(body.getStr("secret"));
         if (StrUtil.isBlank(secret)) {
             throw new IllegalArgumentException("请填写密钥");
         }
-        if (!isValidBase32(secret)) {
+        if (isNotValidBase32(secret)) {
             throw new IllegalArgumentException("密钥必须是有效的 Base32");
         }
         String account = StrUtil.trim(body.getStr("account"));
@@ -264,10 +254,101 @@ public class Mfa2Service {
         return StrUtil.nullToDefault(secret, "").replaceAll("\\s+", "").toUpperCase();
     }
 
-    private boolean isValidBase32(String secret) {
+    private boolean isNotValidBase32(String secret) {
         if (StrUtil.isBlank(secret) || !secret.matches("^[A-Z2-7]+=*$")) {
-            return false;
+            return true;
         }
-        return secret.replaceAll("=+$", "").length() >= 8;
+        return secret.replaceAll("=+$", "").length() < 8;
     }
+
+
+    public Mfa2Entity parseOtpauthUri(String uri) {
+        String trimmed = StrUtil.trim(uri);
+        if (StrUtil.isBlank(trimmed) || !trimmed.toLowerCase().startsWith("otpauth://")) {
+            throw new IllegalArgumentException("URI 必须以 otpauth:// 开头");
+        }
+        String rest = trimmed.substring("otpauth://".length());
+        int slash = rest.indexOf('/');
+        if (slash < 0) {
+            throw new IllegalArgumentException("URI 格式无效");
+        }
+        String type = rest.substring(0, slash).toLowerCase();
+        if (!"totp".equals(type) && !"hotp".equals(type)) {
+            throw new IllegalArgumentException("仅支持 totp / hotp 类型");
+        }
+        String pathAndQuery = rest.substring(slash + 1);
+        String labelPart;
+        String queryPart = "";
+        int q = pathAndQuery.indexOf('?');
+        if (q >= 0) {
+            labelPart = pathAndQuery.substring(0, q);
+            queryPart = pathAndQuery.substring(q + 1);
+        } else {
+            labelPart = pathAndQuery;
+        }
+        JSONObject params = parseQuery(queryPart);
+        String secret = normalizeSecret(params.getStr("secret"));
+        if (StrUtil.isBlank(secret)) {
+            throw new IllegalArgumentException("URI 中缺少 secret");
+        }
+        if (isNotValidBase32(secret)) {
+            throw new IllegalArgumentException("secret 不是有效的 Base32");
+        }
+        String issuer = StrUtil.nullToDefault(params.getStr("issuer"), "");
+        String account;
+        String label = urlDecode(labelPart);
+        int colon = label.indexOf(':');
+        if (colon >= 0) {
+            String labelIssuer = label.substring(0, colon).trim();
+            account = label.substring(colon + 1).trim();
+            if (StrUtil.isBlank(issuer)) {
+                issuer = labelIssuer;
+            }
+        } else {
+            account = label.trim();
+        }
+        int digits = params.getInt("digits", 6);
+        int period = params.getInt("period", 30);
+        String algorithm = StrUtil.blankToDefault(params.getStr("algorithm"), "SHA1").toUpperCase();
+        long counter = params.getLong("counter", 0L);
+        return Mfa2Entity.builder()
+                .secret(secret)
+                .issuer(StrUtil.blankToDefault(issuer, "未命名"))
+                .account(StrUtil.blankToDefault(account, "未命名账号"))
+                .digits(VALID_DIGITS.contains(digits) ? digits : 6)
+                .period(period > 0 ? period : 30)
+                .algorithm(algorithm)
+                .type(type)
+                .counter(counter)
+                .build();
+    }
+
+    private JSONObject parseQuery(String query) {
+        JSONObject params = new JSONObject();
+        if (StrUtil.isBlank(query)) {
+            return params;
+        }
+        for (String pair : query.split("&")) {
+            if (StrUtil.isBlank(pair)) {
+                continue;
+            }
+            int eq = pair.indexOf('=');
+            if (eq < 0) {
+                params.set(urlDecode(pair), "");
+            } else {
+                params.set(urlDecode(pair.substring(0, eq)), urlDecode(pair.substring(eq + 1)));
+            }
+        }
+        return params;
+    }
+
+    private String urlDecode(String value) {
+        try {
+            return URLDecoder.decode(value, StandardCharsets.UTF_8.name());
+        } catch (Exception e) {
+            return value;
+        }
+    }
+
+
 }
